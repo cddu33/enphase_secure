@@ -73,7 +73,7 @@ class enphasesecur extends eqLogic {
 		log::remove(__CLASS__ . '_update');
 	}
 
-	public function CreaCmd($enphaselogic, $enphasename, $enphasedash, $enphasehisto, $enphasehistor, $enphasegtype, $enphasetype, $enphasesubtype, $enphaseunite, $enphasevisible) {
+	public function CreaCmd(string $enphaselogic, string $enphasename, string $enphasedash, string $enphasehisto, string $enphasehistor, string $enphasegtype, string $enphasetype, string $enphasesubtype, string $enphaseunite, string $enphasevisible) {
 		$enphasesecurCmd = $this->getCmd(null, $enphaselogic);
 		if (!is_object($enphasesecurCmd)) {
 			$enphasesecurCmd = new enphasesecurCmd();
@@ -106,7 +106,7 @@ class enphasesecur extends eqLogic {
 		}
 	}
 
-	public static function CreaEquip($enphaselogic, $enphasename, $enphaseconf, $enphaseconfbis, $enphasevisible, $enphaseenable) {
+	public static function CreaEquip(string $enphaselogic, string $enphasename, string $enphaseconf, string $enphaseconfbis, string $enphasevisible, int $enphaseenable) {
 		if (!is_object(eqLogic::byLogicalId($enphaselogic, 'enphasesecur'))) {
 			log::add('enphasesecur', 'debug', 'Création équipement ' . $enphasename);
 			$eqLogic = new self();
@@ -428,15 +428,15 @@ class enphasesecur extends eqLogic {
 				$cumul1 = $cumul1 - $cumul1 * 0.10;
 			}
 			if (config::byKey('G2', __CLASS__) == true) {
-				$cumul2 = $cumul2 / $cumulb2;
+				$cumul2 = $cumul2 / $cumul2b;
 				$cumul2 = $cumul2 - $cumul2 * 0.10;
 			}
 			if (config::byKey('G3', __CLASS__) == true) {
-				$cumul3 = $cumul3 / $cumulb3;
+				$cumul3 = $cumul3 / $cumul3b;
 				$cumul3 = $cumul3 - $cumul3 * 0.10;
 			}
 			if (config::byKey('G4', __CLASS__) == true) {
-				$cumul4 = $cumul4 / $cumulb4;
+				$cumul4 = $cumul4 / $cumul4b;
 				$cumul4 = $cumul4 - $cumul4 * 0.10;
 			}
 			$g1 = true;
@@ -1101,6 +1101,7 @@ class enphasesecur extends eqLogic {
 	//Fonction pour trouver un port free
 	public static function getFreePort() {
 		$freePortFound = false;
+		$port = 1025;
 		while (!$freePortFound) {
 			$port = mt_rand(1024, 65535);
 			exec('sudo fuser ' . $port . '/tcp', $out, $return);
