@@ -243,10 +243,7 @@ class enphasesecur extends eqLogic {
 			// BISON 
 			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
 			if (is_object($cmd_PwattHoursLifetime)) {
-				$eqLogic->setConfiguration('dailyEnergy_json', '');
-				$eqLogic->save();
-
-				log::add(__CLASS__, 'info', 'BISON - CALC PROD JOUR : ' . $eqLogic->getName());
+				log::add(__CLASS__, 'info', 'BISON - ' . $eqLogic->getName() . ' : Calcul des valeurs du jour');
 				$dayStart_json = $eqLogic->getConfiguration('dayStart_json', '');
 				$dayStart = json_decode($dayStart_json, true);
 				log::add(__CLASS__, 'info', 'BISON - dayStart_json : ' . $dayStart_json);
@@ -339,7 +336,7 @@ class enphasesecur extends eqLogic {
 			// BISON
 			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
 			if (is_object($cmd_PwattHoursLifetime)) {
-				log::add(__CLASS__, 'info', 'BISON - ' . $eqLogic->getName() . ' Calcul et enregistrement des données du jour');
+				log::add(__CLASS__, 'info', 'BISON - ' . $eqLogic->getName() . ' : Calcul et enregistrement des données du jour');
 
 				$dayStart['Prod'] = $eqLogic->getCmd(null, 'PwattHoursLifetime')->execCmd();
 				$dayStart['Conso'] = $eqLogic->getCmd(null, 'CwattHoursLifetime')->execCmd();

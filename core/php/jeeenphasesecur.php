@@ -263,10 +263,12 @@ try {
 					$eqLogic->checkAndUpdateCmd('PwattHoursToday', $enphasesecur_info);
 					*/
 					log::add('enphasesecur', 'debug', 'BISON - Production totale du jour: non pris en compte');
-
+					/*
 					$enphasesecur_info = $enphasesecur_json['production']['1']['whLastSevenDays'];
 					log::add('enphasesecur', 'debug', 'Production totale de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('PwattHoursSevenDays', $enphasesecur_info);
+					*/
+					log::add('enphasesecur', 'debug', 'BISON - Production totale de la semaine: non pris en compte');
 
 					$enphasesecur_info = $enphasesecur_json['production']['1']['wNow'];
 					log::add('enphasesecur', 'debug', 'Production instantannée: ' . $enphasesecur_info);
@@ -518,9 +520,12 @@ try {
 					*/
 					log::add('enphasesecur', 'debug', 'BISON - Consommation Totale du jour: non pris en compte');
 
+					/*
 					$enphasesecur_info = $enphasesecur_json['consumption']['0']['whLastSevenDays'];
 					log::add('enphasesecur', 'debug', 'Consommation Totale de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('CwattHoursSevenDays', $enphasesecur_info);
+					*/
+					log::add('enphasesecur', 'debug', 'BISON - Consommation Totale de la semaine: non pris en compte');
 
 					$enphasesecur_info = $enphasesecur_json['consumption']['0']['wNow'];
 					log::add('enphasesecur', 'debug', 'Consommation Totale instantannée: ' . $enphasesecur_info);
@@ -905,6 +910,7 @@ try {
 					*/
 					log::add('enphasesecur', 'debug', 'BISON - Consommation Net du jour: non pris en compte');
 
+					/*
 					$enphasesecur_info = $enphasesecur_json['consumption']['1']['whLastSevenDays'];
 					if ($enphasesecur_info == 0) {
 						//merci Bison
@@ -912,6 +918,8 @@ try {
 					}
 					log::add('enphasesecur', 'debug', 'Consommation Net de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('CwattHoursSevenDaysNet', $enphasesecur_info);
+					*/
+					log::add('enphasesecur', 'debug', 'BISON - Consommation Net de la semaine: non pris en compte');
 
 					$enphasesecur_info = $enphasesecur_json['consumption']['1']['wNow'];
 					log::add('enphasesecur', 'debug', 'Consommation Net instantannée: ' . $enphasesecur_info);
