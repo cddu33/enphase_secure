@@ -4,6 +4,12 @@
 >
 >S'il n'y a pas d'information sur la mise à jour, c'est que celle-ci concerne uniquement de la mise à jour de documentation, de traduction ou de texte.
 
+# 25/12/2026
+Correction des valeurs Jour et Semaine erronées avec les firmwares 8.3.x (merci Bison) : elles sont maintenant calculées par le plugin à partir des compteurs depuis la mise en service, y compris par phase en triphasé
+- Le premier jour, le calcul démarre à la première mesure reçue ; la semaine (7 derniers jours, aujourd'hui inclus) est complète au bout de 7 jours
+- Correction de la consommation totale lorsque la passerelle la remplace par la consommation net
+- Les relevés de production invalides de la passerelle sont ignorés
+
 # 30/11/2024
 Inhibition du cron rapport si l'utiliusateur a bidouillé sa config et avait activé précédement les rapports
 

@@ -182,21 +182,115 @@ class enphasesecur extends eqLogic {
 		}
 	}
 
-	public static function CalcSevenDays(array $_data) {
-		$totaux = ['Prod' => 0,	'Conso' => 0, 'ConsoNet' => 0];
-		// Dates de début et de fin (7 derniers jours, aujourd'hui inclus)
-		$dateFin = date('Y-m-d');
-		$dateDebut = date('Y-m-d', strtotime('-6 days'));
-
-		// Parcours des données
-		foreach ($_data as $date => $valeurs) {
-			if ($date >= $dateDebut && $date <= $dateFin) {
-				$totaux['Prod'] += $valeurs['Prod'] ?? 0;
-				$totaux['Conso'] += $valeurs['Conso'] ?? 0;
-				$totaux['ConsoNet'] += $valeurs['ConsoNet'] ?? 0;
+	/**
+	 * Corrige les anomalies connues de production.json sur les firmwares 8.3.x
+	 * (mêmes règles que la bibliothèque pyenphase utilisée par Home Assistant) :
+	 * - production "eim" avec activeCount à 0 : relevé erroné, à ignorer ;
+	 * - consommation totale écrasée par la consommation net (>= 8.3.5433) : total = net + production.
+	 * Retourne la validité des sections : ['prod' => bool, 'total' => bool]
+	 */
+	public static function corrigeProduction(array &$_json) {
+		$valide = array('prod' => true, 'total' => true);
+		$prod = $_json['production'][1] ?? array();
+		if (isset($prod['activeCount']) && $prod['activeCount'] == 0) {
+			$valide['prod'] = false;
+		}
+		if (!isset($_json['consumption'][0], $_json['consumption'][1])) {
+			return $valide;
+		}
+		$net = $_json['consumption'][1];
+		if (!self::totalEcrase($_json['consumption'][0], $net)) {
+			return $valide;
+		}
+		if (!$valide['prod']) {
+			// sans production fiable, le total ne peut pas être reconstitué
+			$valide['total'] = false;
+			return $valide;
+		}
+		self::ajouteProduction($_json['consumption'][0], $prod);
+		foreach (($_json['consumption'][0]['lines'] ?? array()) as $i => $ligne) {
+			if (isset($net['lines'][$i], $prod['lines'][$i]) && self::totalEcrase($ligne, $net['lines'][$i])) {
+				self::ajouteProduction($_json['consumption'][0]['lines'][$i], $prod['lines'][$i]);
 			}
 		}
-		return $totaux;
+		return $valide;
+	}
+
+	private static function totalEcrase(array $_total, array $_net) {
+		return isset($_total['whLifetime'], $_net['whLifetime'], $_total['wNow'], $_net['wNow'])
+			&& $_net['whLifetime'] != 0
+			&& $_total['whLifetime'] == $_net['whLifetime']
+			&& $_total['wNow'] == $_net['wNow'];
+	}
+
+	private static function ajouteProduction(array &$_conso, array $_prod) {
+		$_conso['whLifetime'] += $_prod['whLifetime'] ?? 0;
+		$_conso['wNow'] += $_prod['wNow'] ?? 0;
+	}
+
+	/**
+	 * Calcule l'énergie du jour et des 7 derniers jours (aujourd'hui inclus) à partir d'un compteur "MES".
+	 * $_debuts : valeur du compteur au début de chaque jour (date => Wh)
+	 * $_precedent : dernier relevé connu, ou null
+	 * $_monotone : false pour la consommation net, qui diminue lors d'un export
+	 */
+	public static function calculEnergie(array $_debuts, $_precedent, float $_valeur, string $_date, bool $_monotone) {
+		if ($_precedent !== null) {
+			$ecart = $_valeur - $_precedent;
+			// remplacement de la passerelle ou remise à zéro du compteur : on repart de la valeur actuelle
+			if (abs($ecart) > 1000000 || ($_monotone && $ecart < -1000)) {
+				$_debuts = array();
+			}
+		}
+		if (!isset($_debuts[$_date])) {
+			$hier = date('Y-m-d', strtotime($_date . ' -1 day'));
+			// le dernier relevé de la veille est le début du jour, sinon (premier jour, coupure) la valeur actuelle
+			$_debuts[$_date] = (isset($_debuts[$hier]) && $_precedent !== null) ? $_precedent : $_valeur;
+		}
+		$limite = date('Y-m-d', strtotime($_date . ' -6 days'));
+		foreach (array_keys($_debuts) as $jour) {
+			if ($jour < $limite || $jour > $_date) {
+				unset($_debuts[$jour]);
+			}
+		}
+		ksort($_debuts);
+		$jour = $_valeur - $_debuts[$_date];
+		$semaine = $_valeur - reset($_debuts);
+		if ($_monotone) {
+			$jour = max(0, $jour);
+			$semaine = max(0, $semaine);
+		}
+		return array('debuts' => $_debuts, 'jour' => $jour, 'semaine' => $semaine);
+	}
+
+	/**
+	 * Met à jour un compteur "MES" puis les commandes Jour et Semaine qui en dépendent.
+	 * $_prefixe : 'P' (production) ou 'C' (consommation), $_suffixe : '', '1'..'3', 'Net', 'Net1'..'Net3'
+	 */
+	public function majEnergie(string $_prefixe, string $_suffixe, $_valeur) {
+		$nom = $_prefixe . 'wattHoursLifetime' . $_suffixe;
+		$cmd = $this->getCmd('info', $nom);
+		if (!is_object($cmd) || !is_numeric($_valeur) || $_valeur == 0) {
+			log::add(__CLASS__, 'debug', $nom . ' : commande absente ou relevé invalide, ignoré');
+			return;
+		}
+		$debuts = $cmd->getConfiguration('debutsJours', array());
+		$debuts = is_array($debuts) ? $debuts : array();
+		$precedent = $cmd->getCache('dernierReleve', null);
+		$precedent = is_numeric($precedent) ? (float) $precedent : null;
+
+		$calcul = self::calculEnergie($debuts, $precedent, (float) $_valeur, date('Y-m-d'), strpos($_suffixe, 'Net') !== 0);
+		// enregistré en base uniquement au changement de jour ou à la remise à zéro du compteur
+		if ($calcul['debuts'] != $debuts) {
+			$cmd->setConfiguration('debutsJours', $calcul['debuts']);
+			$cmd->save();
+		}
+		$cmd->setCache('dernierReleve', (float) $_valeur);
+
+		$this->checkAndUpdateCmd($nom, $_valeur);
+		$this->checkAndUpdateCmd($_prefixe . 'wattHoursToday' . $_suffixe, $calcul['jour']);
+		$this->checkAndUpdateCmd($_prefixe . 'wattHoursSevenDays' . $_suffixe, $calcul['semaine']);
+		log::add(__CLASS__, 'debug', $nom . ' : ' . $_valeur . ', jour : ' . $calcul['jour'] . ', semaine : ' . $calcul['semaine']);
 	}
 
 	// Fonction exécutée automatiquement avant la création de l'équipement
@@ -240,47 +334,6 @@ class enphasesecur extends eqLogic {
 					}
 				}
 			}
-			// BISON 
-			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
-			if (is_object($cmd_PwattHoursLifetime)) {
-				log::add(__CLASS__, 'debug', $eqLogic->getName() . ' : Calcul des valeurs du jour');
-				$dayStart_json = $eqLogic->getConfiguration('dayStart_json', '');
-				$dayStart = json_decode($dayStart_json, true);
-				log::add(__CLASS__, 'debug', 'dayStart_json : ' . $dayStart_json);
-
-				$PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime')->execCmd();
-				$CwattHoursLifetime = $eqLogic->getCmd(null, 'CwattHoursLifetime')->execCmd();
-				$CwattHoursLifetimeNet = $eqLogic->getCmd(null, 'CwattHoursLifetimeNet')->execCmd();
-
-				if ($dayStart['Prod'] == '') {
-					$dayStart['Prod'] = $PwattHoursLifetime;
-				}
-				if ($dayStart['Conso'] == '') {
-					$dayStart['Conso'] = $CwattHoursLifetime;
-				}
-				if ($dayStart['ConsoNet'] == '') {
-					$dayStart['ConsoNet'] = $CwattHoursLifetimeNet;
-				}
-
-				/*
-				log::add(__CLASS__, 'debug', 'Prod MES : ' . $PwattHoursLifetime);
-				log::add(__CLASS__, 'debug', 'Conso Total MES : ' . $CwattHoursLifetime);
-				log::add(__CLASS__, 'debug', 'Conso Net MES : ' . $CwattHoursLifetimeNet);
-				*/
-
-				$PwattHoursLifetime_delta = $PwattHoursLifetime - $dayStart['Prod'];
-				$CwattHoursLifetime_delta = $CwattHoursLifetime - $dayStart['Conso'];
-				$CwattHoursLifetimeNet_delta = $CwattHoursLifetimeNet - $dayStart['ConsoNet'];
-
-				$eqLogic->checkAndUpdateCmd('PwattHoursToday', $PwattHoursLifetime_delta);
-				$eqLogic->checkAndUpdateCmd('CwattHoursToday', $CwattHoursLifetime_delta);
-				$eqLogic->checkAndUpdateCmd('CwattHoursTodayNet', $CwattHoursLifetimeNet_delta);
-
-				log::add(__CLASS__, 'debug', 'Prod Jour : ' . $PwattHoursLifetime_delta);
-				log::add(__CLASS__, 'debug', 'Conso Total Jour : ' . $CwattHoursLifetime_delta);
-				log::add(__CLASS__, 'debug', 'Conso Net Jour : ' . $CwattHoursLifetimeNet_delta);
-			}
-			// BISON
 		}
 		foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
 			if ($eqLogic->getConfiguration('type') == 'groupe') {
@@ -332,53 +385,6 @@ class enphasesecur extends eqLogic {
 					$eqLogic->checkAndUpdateCmd('indexcumulexportanc3', $oldexport);
 				}
 			}
-			// BISON
-			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
-			if (is_object($cmd_PwattHoursLifetime)) {
-				log::add(__CLASS__, 'debug', $eqLogic->getName() . ' : Calcul et enregistrement des données du jour');
-
-				$dayStart['Prod'] = $eqLogic->getCmd(null, 'PwattHoursLifetime')->execCmd();
-				$dayStart['Conso'] = $eqLogic->getCmd(null, 'CwattHoursLifetime')->execCmd();
-				$dayStart['ConsoNet'] = $eqLogic->getCmd(null, 'CwattHoursLifetimeNet')->execCmd();
-
-				log::add(__CLASS__, 'debug', 'Prod MES : ' . $dayStart['Prod'] . ' => Stored');
-				log::add(__CLASS__, 'debug', 'Conso Total MES : ' . $dayStart['Prod'] . ' => Stored');
-				log::add(__CLASS__, 'debug', 'Conso Net MES : ' . $dayStart['Prod'] . ' => Stored');
-
-				$whToday = $eqLogic->getCmd(null, 'PwattHoursToday')->execCmd();
-				$CwattHoursToday = $eqLogic->getCmd(null, 'CwattHoursToday')->execCmd();
-				$CwattHoursTodayNet = $eqLogic->getCmd(null, 'CwattHoursTodayNet')->execCmd();
-
-				log::add(__CLASS__, 'debug', 'Prod Jour : ' . $whToday);
-				log::add(__CLASS__, 'debug', 'Conso Total Jour : ' . $CwattHoursToday);
-				log::add(__CLASS__, 'debug', 'Conso Net Jour : ' . $CwattHoursTodayNet);
-
-				$dailyEnergy_json = $eqLogic->getConfiguration('dailyEnergy_json', '');
-				$dailyEnergy = json_decode($dailyEnergy_json, true);
-				//log::add(__CLASS__, 'debug', 'dailyEnergy_json AVANT : ' . $dailyEnergy_json);
-
-				$dailyEnergy[date('Y-m-d')]['Prod'] = $whToday;
-				$dailyEnergy[date('Y-m-d')]['Conso'] = $CwattHoursToday;
-				$dailyEnergy[date('Y-m-d')]['ConsoNet'] = $CwattHoursTodayNet;
-				$sevenDaysEnergy = self::CalcSevenDays($dailyEnergy);
-				$eqLogic->checkAndUpdateCmd('PwattHoursSevenDays', $sevenDaysEnergy['Prod']);
-				$eqLogic->checkAndUpdateCmd('CwattHoursSevenDays', $sevenDaysEnergy['Conso']);
-				$eqLogic->checkAndUpdateCmd('CwattHoursSevenDaysNet', $sevenDaysEnergy['ConsoNet']);
-
-				$dayStart_json = json_encode($dayStart);
-				$dailyEnergy_json = json_encode($dailyEnergy);
-
-				log::add(__CLASS__, 'debug', 'dayStart_json : ' . $dayStart_json);
-				log::add(__CLASS__, 'debug', 'dailyEnergy_json : ' . $dailyEnergy_json);
-				log::add(__CLASS__, 'debug', 'sevenDaysEnergy Prod : ' . $sevenDaysEnergy['Prod']);
-				log::add(__CLASS__, 'debug', 'sevenDaysEnergy Conso : ' . $sevenDaysEnergy['Conso']);
-				log::add(__CLASS__, 'debug', 'sevenDaysEnergy ConsoNet : ' . $sevenDaysEnergy['ConsoNet']);
-
-				$eqLogic->setConfiguration('dailyEnergy_json', $dailyEnergy_json);
-				$eqLogic->setConfiguration('dayStart_json', $dayStart_json);
-				$eqLogic->save();
-			}
-			// BISON
 		}
 	}
 
@@ -399,7 +405,7 @@ class enphasesecur extends eqLogic {
 					switch ($eqLogic->getConfiguration('groupement')) {
 						case '1':
 							$cumul1 = $cumul1 + $eqLogic->getCmd(null, 'calWH')->execCmd();
-							$cumulb1 = $cumulb1 + 1;
+							$cumul1b = $cumul1b + 1;
 							break;
 
 						case '2':
@@ -423,7 +429,7 @@ class enphasesecur extends eqLogic {
 				}
 			}
 			if (config::byKey('G1', __CLASS__) == true) {
-				$cumul1 = $cumul1 / $cumulb1;
+				$cumul1 = $cumul1 / $cumul1b;
 				$cumul1 = $cumul1 - $cumul1 * 0.10;
 			}
 			if (config::byKey('G2', __CLASS__) == true) {
