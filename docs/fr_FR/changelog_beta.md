@@ -10,6 +10,24 @@ Correction des valeurs Jour et Semaine erronées avec les firmwares 8.3.x (merci
 - Correction de la consommation totale lorsque la passerelle la remplace par la consommation net
 - Les relevés de production invalides de la passerelle sont ignorés
 
+Fiabilité, inspirée du module [pyenphase](https://github.com/pyenphase/pyenphase) utilisé par Home Assistant (merci à ses auteurs) :
+- Le token automatique est conservé entre deux démarrages du démon, renouvelé avant son expiration et dès que la passerelle le refuse
+- Délai de réponse de la passerelle porté à 45s, avec nouvelles tentatives ; une page absente (batteries, index...) ne bloque plus le démon
+- Le compteur import/export est identifié par son type et non plus par sa position
+- Passerelle sans pince de production : la production est celle mesurée par les onduleurs
+
+Nouveautés, également inspirées de pyenphase (si la passerelle fournit ces données) :
+- Onduleurs : production du jour mesurée au lieu d'estimée, température, tensions, courant et production depuis la mise en service (commandes masquées par défaut)
+- Batteries : un équipement par batterie avec charge, puissance, température, capacité et communication
+
+Corrections :
+- Remise à zéro des cumuls import/export à minuit même sans équipement onduleur
+- Autoconsommation en triphasé : les seuils configurés sont pris en compte, avec l'export et la commande de chaque phase
+- L'équipement batteries n'est plus créé si l'option est sur Non (un équipement déjà créé est à supprimer manuellement)
+- Production d'un groupe : les onduleurs à 0 W sont comptés
+- Rapport de production : fonctionne quel que soit le groupe activé, et sans onduleur dans un groupe
+- Erreurs avec PHP 8 à la désinstallation du plugin et au premier relevé des cumuls import/export
+
 # 30/11/2024
 Inhibition du cron rapport si l'utiliusateur a bidouillé sa config et avait activé précédement les rapports
 

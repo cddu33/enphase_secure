@@ -13,6 +13,10 @@
 # You should have received a copy of the GNU General Public License
 # along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
 
+# Communication avec la passerelle (token, délais, type des compteurs, mesures détaillées)
+# inspirée de la bibliothèque pyenphase utilisée par Home Assistant :
+# https://github.com/pyenphase/pyenphase
+
 import logging, string, sys, os, time, datetime, traceback, re, signal, asyncio, jwt, httpx, json, argparse
 from os.path import join
 from json.decoder import JSONDecodeError
@@ -23,13 +27,20 @@ except ImportError:
 	print("Error: importing module jeedom.jeedom")
 	sys.exit(1)
 
-testjeton = False
-renew = 0
-header = ''
 limit = 0
 JEEDOM_COM = ''
 inventory = False
 token = ""
+prochain_renouvellement = 0
+prochain_detail = 0
+compteurs = None
+indisponibles = set()
+
+# la passerelle accepte vite la connexion mais peut être lente à répondre
+TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+
+class JetonRefuse(Exception):
+	pass
 
 def read_socket():
 	global JEEDOM_SOCKET_MESSAGE
@@ -95,127 +106,245 @@ def shutdown():
 	os._exit(0)
 
 # ----------------------------------------------------------------------------
-def enphase():
-	global testjeton
-	global header
-	global limit
-	global JEEDOM_COM
-	global inventory
-	global renew
-	global token
-	global inverter
-	renew = renew + 1
-	client = httpx.Client(verify=False)
-	LOCAL_URL ="https://" + args.ip + "/" 
-	#recupération Token auto
-	if args.renew == "auto": 
-		if testjeton == False :
-			if token == "" :
-				logging.info("Recuperation token")
-				user = args.user
-				password = args.password
-				envoy_serial = args.serie
-				headers = {'Content-Type': 'application/json'}
-				try:
-					data = {'user[email]': user, 'user[password]': password}
-					response = requests.post('https://enlighten.enphaseenergy.com/login/login.json?',data=data) 
-					response_data = json.loads(response.text)
-					data = {'session_id': response_data['session_id'], 'serial_num': envoy_serial, 'username':user}
-					response = requests.post('https://entrez.enphaseenergy.com/tokens', json=data)
-					token = response.text
-					logging.debug(token)
-				except:
-					logging.error("Erreur de connexion aux serveurs Enphase")
-					JEEDOM_COM.send_change_immediate('error serveur')
-					time.sleep(5)
-					shutdown()
+def lire(client, chemin, essais=3):
+	"""Lit une page JSON de la passerelle, avec nouvelles tentatives sur erreur réseau"""
+	for essai in range(1, essais + 1):
+		try:
+			r = client.get("https://" + args.ip + "/" + chemin, headers={"Authorization": "Bearer " + token})
+			break
+		except httpx.TransportError:
+			if essai == essais:
+				raise
+			logging.debug("Passerelle injoignable, tentative " + str(essai) + "/" + str(essais))
+			time.sleep(2 * essai)
+	if r.status_code == 401:
+		raise JetonRefuse(chemin)
+	r.raise_for_status()
+	return r.json()
 
-	#utilisation du token manuel
-	else:
-		if testjeton == False:
-			logging.debug("Token Manuel, recuperation de jeedom")
-			token = args.token
-	
-	#retest du jeton si utilisé 12h
-	if  renew > (43200/int(args.delais)):
-		logging.debug("Token utilisé 12h, on le dévalide")
-		testjeton = False
-	#logging.debug("Nombre d'utilisation du token:")
-	#logging.debug(renew)
-	# test token
+def lire_option(client, chemin):
+	"""Lit une page facultative : son absence ne doit pas bloquer les autres mesures"""
+	if chemin in indisponibles:
+		return None
 	try:
-		renew = 0
-		if args.renew == "manu": 
-			decode = jwt.decode(token, options={"verify_signature": False, "verify_aud": False}, algorithms="ES256")
-		header = {"Authorization": "Bearer " + token}
-		logging.info("Test Token")
-		r = client.get(LOCAL_URL + "auth/check_jwt", headers=header)
-		testjeton = True	
-	except:
+		return lire(client, chemin, 1)
+	except (JetonRefuse, httpx.HTTPStatusError) as e:
+		if isinstance(e, JetonRefuse) or e.response.status_code < 500:
+			logging.info("Page non disponible sur cette passerelle : " + chemin)
+			indisponibles.add(chemin)
+	except (httpx.TransportError, ValueError):
+		logging.debug("Page momentanément illisible : " + chemin)
+	return None
+
+# ----------------------------------------------------------------------------
+def fichier_jeton():
+	return join(os.path.dirname(_pidfile), 'jeton.json')
+
+def charger_jeton():
+	try:
+		with open(fichier_jeton()) as f:
+			data = json.load(f)
+		if data['serie'] == args.serie and data['user'] == args.user:
+			return data['token']
+	except (OSError, ValueError, KeyError, TypeError):
+		pass
+	return ""
+
+def sauver_jeton():
+	try:
+		fd = os.open(fichier_jeton(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+		with os.fdopen(fd, 'w') as f:
+			json.dump({'serie': args.serie, 'user': args.user, 'token': token}, f)
+	except OSError:
+		logging.debug("Token non conservé, il sera redemandé au prochain démarrage")
+
+def demander_jeton():
+	"""Demande un nouveau token aux serveurs Enphase"""
+	logging.info("Recuperation token")
+	data = {'user[email]': args.user, 'user[password]': args.password}
+	response = requests.post('https://enlighten.enphaseenergy.com/login/login.json?', data=data, timeout=30)
+	response.raise_for_status()
+	session = response.json().get('session_id')
+	if not session:
+		raise ValueError("pas de session Enphase, désactiver la double authentification si elle est active")
+	data = {'session_id': session, 'serial_num': args.serie, 'username': args.user}
+	response = requests.post('https://entrez.enphaseenergy.com/tokens', json=data, timeout=30)
+	response.raise_for_status()
+	nouveau = response.text.strip()
+	jwt.decode(nouveau, options={"verify_signature": False, "verify_aud": False, "verify_exp": False})
+	logging.debug(nouveau)
+	return nouveau
+
+def bientot_expire():
+	"""30 jours avant la fin pour un token d'un an, au dernier quart pour un token de 12h"""
+	try:
+		infos = jwt.decode(token, options={"verify_signature": False, "verify_aud": False, "verify_exp": False})
+		duree = infos['exp'] - infos.get('iat', infos['exp'] - 31536000)
+		return infos['exp'] - time.time() < min(30 * 86400, duree / 4)
+	except (jwt.PyJWTError, KeyError, TypeError):
+		return False
+
+def preparer_jeton():
+	global token
+	global prochain_renouvellement
+	if args.renew != "auto":
+		token = args.token
+		if bientot_expire():
+			logging.warning("Le token manuel expire bientôt ou a expiré, pensez à le renouveler")
+		return
+	if token == "":
+		token = charger_jeton()
+	if token == "":
+		try:
+			token = demander_jeton()
+			sauver_jeton()
+		except Exception as e:
+			logging.error("Erreur de connexion aux serveurs Enphase : " + str(e))
+			JEEDOM_COM.send_change_immediate('error serveur')
+			time.sleep(5)
+			shutdown()
+	elif bientot_expire() and time.time() >= prochain_renouvellement:
+		prochain_renouvellement = time.time() + 3600
+		try:
+			token = demander_jeton()
+			sauver_jeton()
+		except Exception as e:
+			logging.warning("Renouvellement du token impossible, nouvel essai dans 1h : " + str(e))
+
+# ----------------------------------------------------------------------------
+def millieme(valeur):
+	return None if valeur is None else valeur / 1000.0
+
+def detail_onduleurs(data):
+	"""Extrait les mesures utiles de ivp/pdm/device_data"""
+	onduleurs = {}
+	for appareil in data.values():
+		if not isinstance(appareil, dict) or appareil.get('devName') != 'pcu' or not appareil.get('active'):
+			continue
+		try:
+			canal = appareil['channels'][0]
+			mesure = canal['lastReading']
+			joules = (canal.get('lifetime') or {}).get('joulesProduced')
+			onduleurs[appareil['sn']] = {
+				'date': mesure['endDate'],
+				'whJour': (canal.get('wattHours') or {}).get('today'),
+				'whMES': None if joules is None else round(joules / 3600),
+				'temperature': mesure.get('channelTemp'),
+				'tensionDC': millieme(mesure.get('dcVoltageINmV')),
+				'courantDC': millieme(mesure.get('dcCurrentINmA')),
+				'tensionAC': millieme(mesure.get('acVoltageINmV')),
+			}
+		except (KeyError, IndexError, TypeError):
+			logging.debug("Mesures détaillées incomplètes pour un onduleur")
+	return onduleurs
+
+def detail_batteries(inventaire, puissances):
+	"""Regroupe l'inventaire et la puissance de chaque batterie"""
+	batteries = {}
+	puissance = {}
+	if isinstance(puissances, dict):
+		# la clé contient bien ":" sur la passerelle
+		for p in puissances.get('devices:', []):
+			puissance[p.get('serial_num')] = millieme(p.get('real_power_mw'))
+	for groupe in inventaire if isinstance(inventaire, list) else []:
+		if groupe.get('type') != 'ENCHARGE':
+			continue
+		for b in groupe.get('devices', []):
+			batteries[b['serial_num']] = {
+				'pourcent': b.get('percentFull'),
+				'temperature': b.get('temperature'),
+				'capacite': b.get('encharge_capacity'),
+				'communique': 1 if b.get('communicating') else 0,
+				'puissance': puissance.get(b['serial_num']),
+			}
+	return batteries
+
+# ----------------------------------------------------------------------------
+def mesures(client):
+	global inventory
+	global compteurs
+	global prochain_detail
+	logging.info("Test Token")
+	r = client.get("https://" + args.ip + "/auth/check_jwt", headers={"Authorization": "Bearer " + token})
+	if r.status_code == 401:
+		raise JetonRefuse("auth/check_jwt")
+
+	if inventory == False:
+		logging.debug("Recuperation Inventaire")
+		JEEDOM_COM.send_change_immediate(lire(client, "inventory.json"))
+		inventory = True
+		logging.debug("Attente de 5s")
+		time.sleep(5)
+
+	#type de chaque compteur installé (production, net-consumption, total-consumption...)
+	if compteurs is None:
+		r = lire_option(client, "ivp/meters")
+		if isinstance(r, list):
+			compteurs = {c.get('eid'): c.get('measurementType') for c in r if c.get('state') == 'enabled'}
+
+	logging.info("Recuperation mesures")
+	r = lire(client, "production.json?details=1")
+	if compteurs is not None:
+		r['ctProduction'] = 'production' in compteurs.values()
+	JEEDOM_COM.send_change_immediate(r)
+	time.sleep(1)
+
+	logging.debug("Recuperation mesures onduleurs")
+	r = lire_option(client, "api/v1/production/inverters")
+	if r:
+		JEEDOM_COM.send_change_immediate(r)
+
+	logging.debug("Recuperation index")
+	r = lire_option(client, "ivp/meters/readings")
+	if r:
+		if compteurs is not None and isinstance(r, list):
+			for c in r:
+				c['type'] = compteurs.get(c.get('eid'))
+		JEEDOM_COM.send_change_immediate(r)
+
+	#les onduleurs ne sont actualisés que toutes les 15min environ
+	if time.time() >= prochain_detail:
+		prochain_detail = time.time() + 300
+		r = lire_option(client, "ivp/pdm/device_data")
+		onduleurs = detail_onduleurs(r) if isinstance(r, dict) else {}
+		if onduleurs:
+			JEEDOM_COM.send_change_immediate({'onduleurs': onduleurs})
+
+	if args.batt == "oui":
+		logging.debug("Recuperation Batteries 3T")
+		r = lire_option(client, "ivp/ensemble/status")
+		if r:
+			JEEDOM_COM.send_change_immediate(r)
+		batteries = detail_batteries(lire_option(client, "ivp/ensemble/inventory"), lire_option(client, "ivp/ensemble/power"))
+		if batteries:
+			JEEDOM_COM.send_change_immediate({'batteries': batteries})
+
+def enphase():
+	global limit
+	global token
+	try:
+		with httpx.Client(verify=False, timeout=TIMEOUT) as client:
+			preparer_jeton()
+			try:
+				mesures(client)
+			except JetonRefuse:
+				if args.renew != "auto":
+					raise
+				#token expiré ou firmware mis à jour : on en redemande un tout de suite
+				logging.info("Token refusé par la passerelle, renouvellement du token")
+				JEEDOM_COM.send_change_immediate('error check bis')
+				token = demander_jeton()
+				sauver_jeton()
+				mesures(client)
+		limit = 0
+	except JetonRefuse:
 		limit = limit + 1
-		testjeton = False
-		logging.info("Erreur de vérification du jeton, attente de 60s pour recommmencer")
+		logging.error("Token refusé par la passerelle, attente de 60s pour recommencer")
 		JEEDOM_COM.send_change_immediate('error check')
 		time.sleep(60)
-		#renouvellement du token
-		if limit>=3:
-			logging.info("Renouvellement du token")
-			token = ""
-			JEEDOM_COM.send_change_immediate('error check bis')
-	try:
-		#si le token et bon on regarde si l'inventaire est présent
-		if testjeton == True:
-			if inventory == False:
-				logging.debug("Recuperation Inventaire")
-				r = client.get(LOCAL_URL + "inventory.json", headers=header)
-				JEEDOM_COM.send_change_immediate(r.json())
-				inventory = True
-				logging.debug("Attente de 5s")
-				time.sleep(5)
-	except:
+	except Exception as e:
 		limit = limit + 1
-		logging.error("Erreur lors de la récupération de l'inventaire, attente de 10s pour recommmencer")
-		JEEDOM_COM.send_change_immediate('error inv')
-		testjeton = False
-		time.sleep(10)
-	try:
-		if testjeton == True:	
-			logging.info("Recuperation mesures")
-			# logging.debug("Recuperation mesures passerelle")
-			r = client.get(LOCAL_URL + "production.json?details=1", headers=header)
-			
-			JEEDOM_COM.send_change_immediate(r.json())
-			time.sleep(1)
-			# logging.debug("Recuperation mesures onduleurs")
-			r = client.get(LOCAL_URL + "api/v1/production/inverters", headers=header)
-			try:
-				if not r == inverter:
-					logging.debug("Recuperation mesures onduleurs")
-					JEEDOM_COM.send_change_immediate(r.json())
-					inverter = r
-			except:
-				logging.debug("Recuperation mesures onduleurs2")
-				JEEDOM_COM.send_change_immediate(r.json())
-				inverter = r
-
-			if not r == inverter:
-				logging.debug("Recuperation mesures onduleurs")
-				JEEDOM_COM.send_change_immediate(r.json())
-				inverter = r
-			logging.debug("Recuperation index")
-			r = client.get(LOCAL_URL + "ivp/meters/readings", headers=header)
-			JEEDOM_COM.send_change_immediate(r.json())
-			
-			if args.batt == "oui":
-				logging.debug("Recuperation Batteries 3T")
-				r = client.get(LOCAL_URL + "ivp/ensemble/status", headers=header)
-				JEEDOM_COM.send_change_immediate(r.json())
-
-			limit = 0
-	except:
-		limit = limit + 1
-		logging.error("Erreur lors de la récupération des mesures attente de 10s pour recommmencer")
-		testjeton = False
+		logging.error("Erreur lors de la récupération des mesures, attente de 10s pour recommencer : " + type(e).__name__ + " " + str(e))
 		time.sleep(10)
 
 #Demon

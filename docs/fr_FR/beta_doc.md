@@ -144,7 +144,7 @@ Génère ou non un équipement par onduleur pour la puissance cumulé, max et in
 
 * Equipement Batteries 3T IQ :
 Génère ou non un équipement pour les nouvelle batterie
->Attention si vous n'avez pas de batteries ou pas le bon firmware ça bloquera le daemon
+Un équipement est aussi créé pour chaque batterie
 
 * Autoconsommation:
    * Mode de fonctionnement: active ou non l'autoconsommation
@@ -156,3 +156,7 @@ Génère ou non un équipement pour les nouvelle batterie
 Le plugin ajoutera les équipements dont il a besoin.
 
 >Attention, pensez à relancer le démon si vous changez les paramètres.
+
+# Remerciements
+
+La communication avec la passerelle et les corrections liées aux firmwares 8.3.x sont inspirées du module [pyenphase](https://github.com/pyenphase/pyenphase), utilisé par l'intégration Enphase Envoy de Home Assistant.

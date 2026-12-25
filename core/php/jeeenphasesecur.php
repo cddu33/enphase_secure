@@ -35,6 +35,17 @@ try {
 	//décodage du json
 	$enphasesecur_json = json_decode($result, true);
 
+	//mesures détaillées
+	if (isset($enphasesecur_json['onduleurs'])) {
+		log::add('enphasesecur', 'debug', 'Réception détail des onduleurs');
+		enphasesecur::majOnduleurs($enphasesecur_json['onduleurs']);
+		die();
+	} elseif (isset($enphasesecur_json['batteries'])) {
+		log::add('enphasesecur', 'debug', 'Réception détail des batteries');
+		enphasesecur::majBatteries($enphasesecur_json['batteries']);
+		die();
+	}
+
 	//prod batteries
 	if (isset($enphasesecur_json['secctrl']['shutdown'])) {
 		log::add('enphasesecur', 'debug', 'Réception mesures batteries');
@@ -50,7 +61,7 @@ try {
 				$eqLogic->checkAndUpdateCmd('ENC_agg_avail_energy', $enphasesecur_info_rest);
 
 
-				$enphasesecur_info_perc = ($enphasesecur_info_rest * 100) / $enphasesecur_info_max;
+				$enphasesecur_info_perc = $enphasesecur_info_max > 0 ? ($enphasesecur_info_rest * 100) / $enphasesecur_info_max : 0;
 
 				log::add('enphasesecur', 'debug', 'Pourcentage Restant batterie: ' . $enphasesecur_info_perc);
 				$eqLogic->checkAndUpdateCmd('ENC_pourcent', $enphasesecur_info_perc);
@@ -734,94 +745,11 @@ try {
 
 					if (config::bykey('autoconso', 'enphasesecur') == 'oui') {
 						if (config::bykey('typereseau', 'enphasesecur') == 'mono') {
-							$etatauto = $eqLogic->getCmd(null, 'autoconso1')->execCmd();
-							$export = $eqLogic->getCmd(null, 'Export')->execCmd();
-							if ($etatauto == true) {
-								if ($export < config::bykey('wattsautoconso1off', 'enphasesecur')) {
-									log::add('enphasesecur', 'debug', 'Arret autoconso seuil 1');
-									$eqLogic->checkAndUpdateCmd('autoconso1', 0);
-									$cmdOff1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1off', 'enphasesecur', '')));
-									if (is_object($cmdOff1)) {
-										$cmdOff1->execute();
-									}
-								}
-							} else {
-								if ($export > config::bykey('wattsautoconso1on', 'enphasesecur')) {
-									$eqLogic->checkAndUpdateCmd('autoconso1', 1);
-									log::add('enphasesecur', 'debug', 'Demarrage autoconso seuil 1');
-									$cmdOn1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1on', 'enphasesecur', '')));
-									if (is_object($cmdOn1)) {
-										$cmdOn1->execute();
-									}
-								}
-							}
+							$eqLogic->majAutoconso();
 						} else {
-							//phase1
-							$etatauto = $eqLogic->getCmd(null, 'autoconso11')->execCmd();
-							$export = $eqLogic->getCmd(null, 'Export')->execCmd();
-							if ($etatauto == true) {
-								if ($export < config::bykey('wattsautoconso1off1', 'enphasesecur')) {
-									log::add('enphasesecur', 'debug', 'Arret autoconso seuil 1 phase 1');
-									$eqLogic->checkAndUpdateCmd('autoconso11', 0);
-									$cmdOff1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1off1', 'enphasesecur', '')));
-									if (is_object($cmdOff1)) {
-										$cmdOff1->execute();
-									}
-								}
-							} else {
-								if ($export > config::bykey('wattsautoconso1on1', 'enphasesecur')) {
-									$eqLogic->checkAndUpdateCmd('autoconso11', 1);
-									log::add('enphasesecur', 'debug', 'Demarrage autoconso seuil 1 phase 1');
-									$cmdOn1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1on1', 'enphasesecur', '')));
-									if (is_object($cmdOn1)) {
-										$cmdOn1->execute();
-									}
-								}
-							}
-							//phase2
-							$etatauto = $eqLogic->getCmd(null, 'autoconso12')->execCmd();
-							$export = $eqLogic->getCmd(null, 'Export')->execCmd();
-							if ($etatauto == true) {
-								if ($export < config::bykey('wattsautoconso1off2', 'enphasesecur')) {
-									log::add('enphasesecur', 'debug', 'Arret autoconso seuil 1 phase 2');
-									$eqLogic->checkAndUpdateCmd('autoconso12', 0);
-									$cmdOff1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1off2', 'enphasesecur', '')));
-									if (is_object($cmdOff1)) {
-										$cmdOff1->execute();
-									}
-								}
-							} else {
-								if ($export > config::bykey('wattsautoconso1on2', 'enphasesecur')) {
-									$eqLogic->checkAndUpdateCmd('autoconso12', 1);
-									log::add('enphasesecur', 'debug', 'Demarrage autoconso seuil 1 phase 2');
-									$cmdOn1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1on1', 'enphasesecur', '')));
-									if (is_object($cmdOn1)) {
-										$cmdOn1->execute();
-									}
-								}
-							}
-							//phase3
-							$etatauto = $eqLogic->getCmd(null, 'autoconso13')->execCmd();
-							$export = $eqLogic->getCmd(null, 'Export')->execCmd();
-							if ($etatauto == true) {
-								if ($export < config::bykey('wattsautoconso1off3', 'enphasesecur')) {
-									log::add('enphasesecur', 'debug', 'Arret autoconso seuil 1 phase 3');
-									$eqLogic->checkAndUpdateCmd('autoconso13', 0);
-									$cmdOff1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1off3', 'enphasesecur', '')));
-									if (is_object($cmdOff1)) {
-										$cmdOff1->execute();
-									}
-								}
-							} else {
-								if ($export > config::bykey('wattsautoconso1on3', 'enphasesecur')) {
-									$eqLogic->checkAndUpdateCmd('autoconso13', 1);
-									log::add('enphasesecur', 'debug', 'Demarrage autoconso seuil 1 phase 3');
-									$cmdOn1 = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1on3', 'enphasesecur', '')));
-									if (is_object($cmdOn1)) {
-										$cmdOn1->execute();
-									}
-								}
-							}
+							$eqLogic->majAutoconso('1');
+							$eqLogic->majAutoconso('2');
+							$eqLogic->majAutoconso('3');
 						}
 					} else {
 						if (config::bykey('typereseau', 'enphasesecur') == 'mono') {
@@ -956,32 +884,48 @@ try {
 		}
 	} elseif (isset($enphasesecur_json[0]['actEnergyDlvd'])) {
 		log::add('enphasesecur', 'debug', 'Réception mesures index');
+		//compteur réseau identifié par son type, à défaut (type inconnu) le deuxième de la liste
+		$compteur = $enphasesecur_json[1] ?? null;
+		if (array_key_exists('type', $enphasesecur_json[0])) {
+			$compteur = null;
+			foreach ($enphasesecur_json as $mesure) {
+				if ($mesure['type'] == 'net-consumption') {
+					$compteur = $mesure;
+				}
+			}
+		}
+		if ($compteur === null) {
+			log::add('enphasesecur', 'debug', 'Pas de compteur réseau, index import/export ignorés');
+			die();
+		}
 		foreach (enphasesecur::byType('enphasesecur', true) as $eqLogic) {
 			if ($eqLogic->getConfiguration('type') == 'combine' || $eqLogic->getConfiguration('type') == 'net') {
 				if (config::bykey('typereseau', 'enphasesecur') == 'tri') {
 
 					//phase1
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][0]['actEnergyDlvd'];
+					$enphasesecur_info = $compteur['channels'][0]['actEnergyDlvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Import 1: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulimport1', $enphasesecur_info);
 
 
 					$tempimport1 = $eqLogic->getCmd(null, 'indexcumulimportanc1')->execCmd();
-					$tempimport = abs($tempimport1 - $enphasesecur_info);
+					$tempimport = abs((float) $tempimport1 - $enphasesecur_info);
 					if ($tempimport1 <= 0 || $tempimport1 == '') {
+						$tempimport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulimportanc1', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Import N-1 1: ' . $enphasesecur_info);
 					}
 					$eqLogic->checkAndUpdateCmd('cumulimport1', $tempimport);
 					log::add('enphasesecur', 'debug', 'Cumul Import 1: ' . $tempimport);
 
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][0]['actEnergyRcvd'];
+					$enphasesecur_info = $compteur['channels'][0]['actEnergyRcvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Export 1: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulexport1', $enphasesecur_info);
 
 					$tempexport1 = $eqLogic->getCmd(null, 'indexcumulexportanc1')->execCmd();
-					$tempexport = abs($tempexport1 - $enphasesecur_info);
+					$tempexport = abs((float) $tempexport1 - $enphasesecur_info);
 					if ($tempexport1 <= 0 || $tempexport1 == '') {
+						$tempexport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulexportanc1', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Export N-1 1: ' . $enphasesecur_info);
 					}
@@ -989,27 +933,29 @@ try {
 					log::add('enphasesecur', 'debug', 'Cumul Export 1: ' . $tempexport);
 
 					//phase2
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][1]['actEnergyDlvd'];
+					$enphasesecur_info = $compteur['channels'][1]['actEnergyDlvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Import 2: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulimport2', $enphasesecur_info);
 
 
 					$tempimport1 = $eqLogic->getCmd(null, 'indexcumulimportanc2')->execCmd();
-					$tempimport = abs($tempimport1 - $enphasesecur_info);
+					$tempimport = abs((float) $tempimport1 - $enphasesecur_info);
 					if ($tempimport1 <= 0 || $tempimport1 == '') {
+						$tempimport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulimportanc2', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Import N-1 2: ' . $enphasesecur_info);
 					}
 					$eqLogic->checkAndUpdateCmd('cumulimport2', $tempimport);
 					log::add('enphasesecur', 'debug', 'Cumul Import 2: ' . $tempimport);
 
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][1]['actEnergyRcvd'];
+					$enphasesecur_info = $compteur['channels'][1]['actEnergyRcvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Export 2: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulexport2', $enphasesecur_info);
 
 					$tempexport1 = $eqLogic->getCmd(null, 'indexcumulexportanc2')->execCmd();
-					$tempexport = abs($tempexport1 - $enphasesecur_info);
+					$tempexport = abs((float) $tempexport1 - $enphasesecur_info);
 					if ($tempexport1 <= 0 || $tempexport1 == '') {
+						$tempexport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulexportanc2', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Export N-1 2: ' . $enphasesecur_info);
 					}
@@ -1017,27 +963,29 @@ try {
 					log::add('enphasesecur', 'debug', 'Cumul Export 2: ' . $tempexport);
 
 					//phase3
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][2]['actEnergyDlvd'];
+					$enphasesecur_info = $compteur['channels'][2]['actEnergyDlvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Import 3: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulimport3', $enphasesecur_info);
 
 
 					$tempimport1 = $eqLogic->getCmd(null, 'indexcumulimportanc3')->execCmd();
-					$tempimport = abs($tempimport1 - $enphasesecur_info);
+					$tempimport = abs((float) $tempimport1 - $enphasesecur_info);
 					if ($tempimport1 <= 0 || $tempimport1 == '') {
+						$tempimport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulimportanc3', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Import N-1 3: ' . $enphasesecur_info);
 					}
 					$eqLogic->checkAndUpdateCmd('cumulimport3', $tempimport);
 					log::add('enphasesecur', 'debug', 'Cumul Import 3: ' . $tempimport);
 
-					$enphasesecur_info = $enphasesecur_json[1]['channels'][2]['actEnergyRcvd'];
+					$enphasesecur_info = $compteur['channels'][2]['actEnergyRcvd'];
 					log::add('enphasesecur', 'debug', 'Index Cumul Export 3: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('indexcumulexport3', $enphasesecur_info);
 
 					$tempexport1 = $eqLogic->getCmd(null, 'indexcumulexportanc3')->execCmd();
-					$tempexport = abs($tempexport1 - $enphasesecur_info);
+					$tempexport = abs((float) $tempexport1 - $enphasesecur_info);
 					if ($tempexport1 <= 0 || $tempexport1 == '') {
+						$tempexport = 0;
 						$eqLogic->checkAndUpdateCmd('indexcumulexportanc3', $enphasesecur_info);
 						log::add('enphasesecur', 'debug', 'Index Cumul Export N-1 3: ' . $enphasesecur_info);
 					}
@@ -1045,27 +993,29 @@ try {
 					log::add('enphasesecur', 'debug', 'Cumul Export 3: ' . $tempexport);
 				}
 
-				$enphasesecur_info = $enphasesecur_json[1]['actEnergyDlvd'];
+				$enphasesecur_info = $compteur['actEnergyDlvd'];
 				log::add('enphasesecur', 'debug', 'Index Cumul Import: ' . $enphasesecur_info);
 				$eqLogic->checkAndUpdateCmd('indexcumulimport', $enphasesecur_info);
 
 
 				$tempimport1 = $eqLogic->getCmd(null, 'indexcumulimportanc')->execCmd();
-				$tempimport = abs($tempimport1 - $enphasesecur_info);
+				$tempimport = abs((float) $tempimport1 - $enphasesecur_info);
 				if ($tempimport1 <= 0 || $tempimport1 == '') {
+					$tempimport = 0;
 					$eqLogic->checkAndUpdateCmd('indexcumulimportanc', $enphasesecur_info);
 					log::add('enphasesecur', 'debug', 'Index Cumul Import N-1: ' . $enphasesecur_info);
 				}
 				$eqLogic->checkAndUpdateCmd('cumulimport', $tempimport);
 				log::add('enphasesecur', 'debug', 'Cumul Import: ' . $tempimport);
 
-				$enphasesecur_info = $enphasesecur_json[1]['actEnergyRcvd'];
+				$enphasesecur_info = $compteur['actEnergyRcvd'];
 				log::add('enphasesecur', 'debug', 'Index Cumul Export: ' . $enphasesecur_info);
 				$eqLogic->checkAndUpdateCmd('indexcumulexport', $enphasesecur_info);
 
 				$tempexport1 = $eqLogic->getCmd(null, 'indexcumulexportanc')->execCmd();
-				$tempexport = abs($tempexport1 - $enphasesecur_info);
+				$tempexport = abs((float) $tempexport1 - $enphasesecur_info);
 				if ($tempexport1 <= 0 || $tempexport1 == '') {
+					$tempexport = 0;
 					$eqLogic->checkAndUpdateCmd('indexcumulexportanc', $enphasesecur_info);
 					log::add('enphasesecur', 'debug', 'Index Cumul Export N-1: ' . $enphasesecur_info);
 				}

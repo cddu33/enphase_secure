@@ -177,15 +177,17 @@ class enphasesecur extends eqLogic {
 			self::CreaEquip('enphasesecur_bat', 'Enphase Stockage', 'type', 'bat', '1', 1);
 		}
 		//batteries
-		if (config::byKey('batt', __CLASS__) == true) {
+		if (config::byKey('batt', __CLASS__) == 'oui') {
 			self::CreaEquip('enphasesecur_batt', 'Batteries 3T IQ', 'type', 'batt', '1', 1);
 		}
 	}
 
 	/**
 	 * Corrige les anomalies connues de production.json sur les firmwares 8.3.x
-	 * (mêmes règles que la bibliothèque pyenphase utilisée par Home Assistant) :
+	 * Inspiré de la bibliothèque pyenphase utilisée par Home Assistant
+	 * (https://github.com/pyenphase/pyenphase) :
 	 * - production "eim" avec activeCount à 0 : relevé erroné, à ignorer ;
+	 *   sauf sans pince de production, où les onduleurs font référence ;
 	 * - consommation totale écrasée par la consommation net (>= 8.3.5433) : total = net + production.
 	 * Retourne la validité des sections : ['prod' => bool, 'total' => bool]
 	 */
@@ -193,6 +195,12 @@ class enphasesecur extends eqLogic {
 		$valide = array('prod' => true, 'total' => true);
 		$prod = $_json['production'][1] ?? array();
 		if (isset($prod['activeCount']) && $prod['activeCount'] == 0) {
+			if (isset($_json['ctProduction']) && $_json['ctProduction'] === false && isset($_json['production'][0]['whLifetime'], $_json['production'][0]['wNow'])) {
+				// pas de pince de production installée : on utilise la somme des onduleurs
+				$_json['production'][1]['whLifetime'] = $_json['production'][0]['whLifetime'];
+				$_json['production'][1]['wNow'] = $_json['production'][0]['wNow'];
+				return $valide;
+			}
 			$valide['prod'] = false;
 		}
 		if (!isset($_json['consumption'][0], $_json['consumption'][1])) {
@@ -293,6 +301,92 @@ class enphasesecur extends eqLogic {
 		log::add(__CLASS__, 'debug', $nom . ' : ' . $_valeur . ', jour : ' . $calcul['jour'] . ', semaine : ' . $calcul['semaine']);
 	}
 
+	/**
+	 * Déclenche ou arrête l'autoconsommation selon l'export.
+	 * $_phase : '' en monophasé, sinon '1' à '3'. Les seuils sont communs aux phases.
+	 */
+	public function majAutoconso(string $_phase = '') {
+		$seuilOn = config::byKey('wattsautoconso1on', 'enphasesecur');
+		$seuilOff = config::byKey('wattsautoconso1off', 'enphasesecur');
+		$cmdEtat = $this->getCmd(null, 'autoconso1' . $_phase);
+		$cmdExport = $this->getCmd(null, 'Export' . $_phase);
+		if (!is_numeric($seuilOn) || !is_numeric($seuilOff) || !is_object($cmdEtat) || !is_object($cmdExport)) {
+			log::add('enphasesecur', 'debug', 'Autoconso : seuils non renseignés ou commandes absentes');
+			return;
+		}
+		$export = (float) $cmdExport->execCmd();
+		if ($cmdEtat->execCmd() == true) {
+			if ($export >= $seuilOff) {
+				return;
+			}
+			$etat = 0;
+			$action = 'off';
+		} else {
+			if ($export <= $seuilOn) {
+				return;
+			}
+			$etat = 1;
+			$action = 'on';
+		}
+		log::add('enphasesecur', 'debug', ($etat ? 'Demarrage' : 'Arret') . ' autoconso seuil 1' . ($_phase == '' ? '' : ' phase ' . $_phase));
+		$this->checkAndUpdateCmd('autoconso1' . $_phase, $etat);
+		$cmd = cmd::byId(str_replace('#', '', config::byKey('cmdautoconso1' . $action . $_phase, 'enphasesecur', '')));
+		if (is_object($cmd)) {
+			$cmd->execute();
+		}
+	}
+
+	/**
+	 * Mesures détaillées des onduleurs (firmwares récents), commandes créées si la valeur est disponible.
+	 */
+	public static function majOnduleurs(array $_onduleurs) {
+		$commandes = array(
+			'temperature' => array('Température', 'TEMPERATURE', '°C'),
+			'tensionDC' => array('Tension DC', 'VOLTAGE', 'V'),
+			'courantDC' => array('Courant DC', '', 'A'),
+			'tensionAC' => array('Tension AC', 'VOLTAGE', 'V'),
+			'whMES' => array('Production MES', 'CONSUMPTION', 'Wh'),
+		);
+		foreach ($_onduleurs as $serie => $mesures) {
+			$eqLogic = self::byLogicalId((string) $serie, 'enphasesecur');
+			if (!is_object($eqLogic) || $eqLogic->getIsEnable() == 0 || $eqLogic->getConfiguration('type') != 'conv') {
+				continue;
+			}
+			foreach ($commandes as $id => $commande) {
+				if (isset($mesures[$id])) {
+					$eqLogic->CreaCmd($id, $commande[0], 'core::badge', '0', '1', $commande[1], 'info', 'numeric', $commande[2], '0');
+					$eqLogic->checkAndUpdateCmd($id, $mesures[$id]);
+				}
+			}
+			$cmdEnergie = $eqLogic->getCmd(null, 'calWH');
+			if (isset($mesures['whJour']) && is_object($cmdEnergie)) {
+				// dernier relevé d'un autre jour : l'onduleur n'a pas encore produit aujourd'hui
+				$jour = date('Y-m-d', $mesures['date'] ?? 0) == date('Y-m-d') ? $mesures['whJour'] : 0;
+				$eqLogic->checkAndUpdateCmd('calWH', $jour);
+				$cmdEnergie->setCache('mesureLe', time());
+			}
+		}
+	}
+
+	/**
+	 * Détail de chaque batterie, un équipement par batterie.
+	 */
+	public static function majBatteries(array $_batteries) {
+		foreach ($_batteries as $serie => $mesures) {
+			$id = 'enphasesecur_bat_' . $serie;
+			self::CreaEquip($id, 'Batterie ' . $serie, 'type', 'batterie', '1', 1);
+			$eqLogic = self::byLogicalId($id, 'enphasesecur');
+			if (!is_object($eqLogic)) {
+				continue;
+			}
+			foreach (array('pourcent', 'puissance', 'temperature', 'capacite', 'communique') as $commande) {
+				if (isset($mesures[$commande])) {
+					$eqLogic->checkAndUpdateCmd($commande, $mesures[$commande]);
+				}
+			}
+		}
+	}
+
 	// Fonction exécutée automatiquement avant la création de l'équipement
 	public function preInsert() {
 	}
@@ -318,20 +412,23 @@ class enphasesecur extends eqLogic {
 		foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
 			//ajout valeur au wh onduleur
 			if ($eqLogic->getConfiguration('type') == 'conv') {
-				$ancienprod = $eqLogic->getCmd(null, 'calWH')->execCmd();
-				$puissance = $eqLogic->getCmd(null, 'Watt')->execCmd();
-				if ($puissance != 0) {
-					$prod = $ancienprod + ($puissance * 0.25);
+				$cmdEnergie = $eqLogic->getCmd(null, 'calWH');
+				$prod = (float) $cmdEnergie->execCmd();
+				$puissance = (float) $eqLogic->getCmd(null, 'Watt')->execCmd();
+				// estimation uniquement si l'onduleur ne fournit pas son énergie mesurée
+				if ($puissance != 0 && (int) $cmdEnergie->getCache('mesureLe', 0) < time() - 3600) {
+					$prod += $puissance * 0.25;
 					$eqLogic->checkAndUpdateCmd('calWH', $prod);
-					if ($eqLogic->getConfiguration('groupement') == '1') {
-						$prodgroupe1 += $prod;
-					} elseif ($eqLogic->getConfiguration('groupement') == '2') {
-						$prodgroupe2 += $prod;
-					} elseif ($eqLogic->getConfiguration('groupement') == '3') {
-						$prodgroupe3 += $prod;
-					} elseif ($eqLogic->getConfiguration('groupement') == '4') {
-						$prodgroupe4 += $prod;
-					}
+				}
+				// un onduleur à 0 W compte aussi dans la production du groupe
+				if ($eqLogic->getConfiguration('groupement') == '1') {
+					$prodgroupe1 += $prod;
+				} elseif ($eqLogic->getConfiguration('groupement') == '2') {
+					$prodgroupe2 += $prod;
+				} elseif ($eqLogic->getConfiguration('groupement') == '3') {
+					$prodgroupe3 += $prod;
+				} elseif ($eqLogic->getConfiguration('groupement') == '4') {
+					$prodgroupe4 += $prod;
 				}
 			}
 		}
@@ -389,137 +486,38 @@ class enphasesecur extends eqLogic {
 	}
 
 	public static function enphasesecurCron1drapport() {
-		if (config::byKey('G1', __CLASS__) == true || config::byKey('G1', __CLASS__) == true || config::byKey('G1', __CLASS__) == true || config::byKey('G1', __CLASS__) == true) {
-			$cumul1 = 0;
-			$cumul1b = 0;
-			$cumul2 = 0;
-			$cumul2b = 0;
-			$cumul3 = 0;
-			$cumul3b = 0;
-			$cumul4 = 0;
-			$cumul4b = 0;
-			$rapport = "Problème de production sur le/les panneaux: ";
-
-			foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
-				if ($eqLogic->getConfiguration('type') == 'conv') {
-					switch ($eqLogic->getConfiguration('groupement')) {
-						case '1':
-							$cumul1 = $cumul1 + $eqLogic->getCmd(null, 'calWH')->execCmd();
-							$cumul1b = $cumul1b + 1;
-							break;
-
-						case '2':
-							$cumul2 = $cumul2 + $eqLogic->getCmd(null, 'calWH')->execCmd();
-							$cumul2b = $cumul2b + 1;
-							break;
-
-						case '3':
-							$cumul3 = $cumul3 + $eqLogic->getCmd(null, 'calWH')->execCmd();
-							$cumul3b = $cumul3b + 1;
-							break;
-
-						case '4':
-							$cumul4 = $cumul4 + $eqLogic->getCmd(null, 'calWH')->execCmd();
-							$cumul4b = $cumul4b + 1;
-							break;
-						default:
-
-							break;
-					}
+		// onduleurs de chaque groupe activé dans la configuration
+		$groupes = array();
+		foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
+			$groupe = $eqLogic->getConfiguration('groupement');
+			if ($eqLogic->getConfiguration('type') == 'conv' && in_array($groupe, array('1', '2', '3', '4')) && config::byKey('G' . $groupe, __CLASS__) == true) {
+				$groupes[$groupe][$eqLogic->getName()] = (float) $eqLogic->getCmd(null, 'calWH')->execCmd();
+			}
+		}
+		ksort($groupes);
+		foreach ($groupes as $groupe => $productions) {
+			// seuil : moyenne du groupe moins 10%
+			$seuil = array_sum($productions) / count($productions) * 0.9;
+			$defauts = array();
+			foreach ($productions as $nom => $production) {
+				if ($production < $seuil) {
+					$defauts[] = $nom;
 				}
 			}
-			if (config::byKey('G1', __CLASS__) == true) {
-				$cumul1 = $cumul1 / $cumul1b;
-				$cumul1 = $cumul1 - $cumul1 * 0.10;
+			$equipement = eqLogic::byLogicalId('enphasesecur_G' . $groupe, 'enphasesecur');
+			if (is_object($equipement)) {
+				$equipement->checkAndUpdateCmd('alarme', count($defauts) == 0);
 			}
-			if (config::byKey('G2', __CLASS__) == true) {
-				$cumul2 = $cumul2 / $cumul2b;
-				$cumul2 = $cumul2 - $cumul2 * 0.10;
-			}
-			if (config::byKey('G3', __CLASS__) == true) {
-				$cumul3 = $cumul3 / $cumul3b;
-				$cumul3 = $cumul3 - $cumul3 * 0.10;
-			}
-			if (config::byKey('G4', __CLASS__) == true) {
-				$cumul4 = $cumul4 / $cumul4b;
-				$cumul4 = $cumul4 - $cumul4 * 0.10;
-			}
-			$g1 = true;
-			$g2 = true;
-			$g3 = true;
-			$g4 = true;
-
-			foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
-				if ($eqLogic->getConfiguration('type') == 'conv') {
-					switch ($eqLogic->getConfiguration('groupement')) {
-						case '1':
-							if ($eqLogic->getCmd(null, 'calWH')->execCmd() < $cumul1 && config::byKey('G1', __CLASS__) == true) {
-								$rapport = $rapport . ' ' . $eqLogic->getName();
-								$g1 = false;
-							}
-							break;
-
-						case '2':
-							if ($eqLogic->getCmd(null, 'calWH')->execCmd() < $cumul2 && config::byKey('G2', __CLASS__) == true) {
-								$rapport = $rapport . ' ' . $eqLogic->getName();
-								$g2 = false;
-							}
-							break;
-
-						case '3':
-							if ($eqLogic->getCmd(null, 'calWH')->execCmd() < $cumul3 && config::byKey('G3', __CLASS__) == true) {
-								$rapport = $rapport . ' ' . $eqLogic->getName();
-								$g3 = false;
-							}
-							break;
-
-						case '4':
-							if ($eqLogic->getCmd(null, 'calWH')->execCmd() < $cumul4 && config::byKey('G4', __CLASS__) == true) {
-								$rapport = $rapport . ' ' . $eqLogic->getName();
-								$g4 = false;
-							}
-							break;
-						default:
-
-							break;
-					}
-				}
-			}
-			if ($rapport == "Problème de production sur le/les panneaux: ") {
-				$rapport = "Pas d'anomalie de production détectée, seuil ligne 1: " . $cumul1 . ", seuil ligne 2: " . $cumul2 . ", seuil ligne 3: " . $cumul3 . ", seuil ligne 4: " . $cumul4;
-				log::add('enphasesecur', 'info', $rapport);
-			}
-
-			foreach (eqLogic::byType('enphasesecur', true) as $eqLogic) {
-				if ($eqLogic->getConfiguration('type') == 'groupe') {
-					if ($eqLogic->getLogicalId() == 'enphasesecur_G1') {
-						$eqLogic->checkAndUpdateCmd('alarme', $g1);
-						if (!$g1) {
-							log::add('enphasesecur', 'error', $rapport . ". seuil ligne 1: " . $cumul1);
-						}
-					} elseif ($eqLogic->getLogicalId() == 'enphasesecur_G2') {
-						$eqLogic->checkAndUpdateCmd('alarme', $g2);
-						if (!$g2) {
-							log::add('enphasesecur', 'error', $rapport . ". seuil ligne 2: " . $cumul2);
-						}
-					} elseif ($eqLogic->getLogicalId() == 'enphasesecur_G3') {
-						$eqLogic->checkAndUpdateCmd('alarme', $g3);
-						if (!$g3) {
-							log::add('enphasesecur', 'error', $rapport . ". seuil ligne 3: " . $cumul3);
-						}
-					} elseif ($eqLogic->getLogicalId() == 'enphasesecur_G4') {
-						$eqLogic->checkAndUpdateCmd('alarme', $g4);
-						if (!$g4) {
-							log::add('enphasesecur', 'error', $rapport . ". seuil ligne 4: " . $cumul4);
-						}
-					}
-				}
+			if (count($defauts) == 0) {
+				log::add('enphasesecur', 'info', "Pas d'anomalie de production détectée, seuil ligne " . $groupe . ': ' . $seuil);
+			} else {
+				log::add('enphasesecur', 'error', 'Problème de production sur le/les panneaux: ' . implode(' ', $defauts) . '. seuil ligne ' . $groupe . ': ' . $seuil);
 			}
 		}
 	}
 
 	//création des crons pour les onduleurs WH et init cumul export import
-	public function creacron() {
+	public static function creacron() {
 		$enphasesecurCron15 = cron::byClassAndFunction(__CLASS__, 'enphasesecurCron15');
 		if (!is_object($enphasesecurCron15)) {
 			$enphasesecurCron15 = new cron();
@@ -553,7 +551,7 @@ class enphasesecur extends eqLogic {
 		}
 	}
 	//suppression des cron 
-	public function removecron() {
+	public static function removecron() {
 		$cron = cron::byClassAndFunction(__CLASS__, 'enphasesecurCron15');
 		if (is_object($cron)) {
 			$cron->remove();
@@ -1080,11 +1078,13 @@ class enphasesecur extends eqLogic {
 			$this->CreaCmd('Watt', 'Puissance', 'core::badge', '1', '', 'CONSUMPTION', 'info', 'numeric', 'W', '1');
 
 			$this->CreaCmd('calWH', 'Production journalière', 'core::badge', '1', '', 'CONSUMPTION', 'info', 'numeric', 'Wh', '1');
-
-
-
-			self::removecron();
-			self::creacron();
+		}
+		if ($this->getConfiguration('type') == 'batterie') {
+			$this->CreaCmd('pourcent', 'Charge', 'core::badge', '1', '', 'BATTERY', 'info', 'numeric', '%', '1');
+			$this->CreaCmd('puissance', 'Puissance', 'core::badge', '1', '', 'POWER', 'info', 'numeric', 'W', '1');
+			$this->CreaCmd('temperature', 'Température', 'core::badge', '1', '1', 'TEMPERATURE', 'info', 'numeric', '°C', '1');
+			$this->CreaCmd('capacite', 'Capacité', 'core::badge', '0', '', '', 'info', 'numeric', 'Wh', '1');
+			$this->CreaCmd('communique', 'Communication', '', '0', '', '', 'info', 'binary', '', '1');
 		}
 		if ($this->getConfiguration('type') == 'batt') {
 			$this->CreaCmd('Enc_max_available_capacity', 'Capacité maximum disponnible', 'core::badge', '1', '', 'CONSUMPTION', 'info', 'numeric', 'Wh', '1');
@@ -1174,6 +1174,8 @@ class enphasesecur extends eqLogic {
 		}
 		//création des équipements suivant la configuration
 		enphasesecur::creationmaj();
+		//crons nécessaires même sans équipement onduleur (cumuls import/export)
+		self::creacron();
 
 		// $path = realpath(dirname(__FILE__) . '/../../resources/enphasesecurd'); // répertoire du démon
 		$path = realpath(dirname(__FILE__) . '/../../resources/'); // répertoire du démon
