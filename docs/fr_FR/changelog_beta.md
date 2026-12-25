@@ -7,11 +7,13 @@
 # 25/12/2026
 Correction des valeurs Jour et Semaine erronées avec les firmwares 8.3.x (merci Bison) : elles sont maintenant calculées par le plugin à partir des compteurs depuis la mise en service, y compris par phase en triphasé
 - Le premier jour, le calcul démarre à la première mesure reçue ; la semaine (7 derniers jours, aujourd'hui inclus) est complète au bout de 7 jours
+- Le calcul repart de zéro si le compteur est réinitialisé ou la passerelle remplacée
 - Correction de la consommation totale lorsque la passerelle la remplace par la consommation net
 - Les relevés de production invalides de la passerelle sont ignorés
 
 Fiabilité, inspirée du module [pyenphase](https://github.com/pyenphase/pyenphase) utilisé par Home Assistant (merci à ses auteurs) :
 - Le token automatique est conservé entre deux démarrages du démon, renouvelé avant son expiration et dès que la passerelle le refuse
+- Avertissement dans le log du démon lorsque le token manuel arrive à expiration
 - Délai de réponse de la passerelle porté à 45s, avec nouvelles tentatives ; une page absente (batteries, index...) ne bloque plus le démon
 - Le compteur import/export est identifié par son type et non plus par sa position
 - Passerelle sans pince de production : la production est celle mesurée par les onduleurs
@@ -23,9 +25,12 @@ Nouveautés, également inspirées de pyenphase (si la passerelle fournit ces do
 Corrections :
 - Remise à zéro des cumuls import/export à minuit même sans équipement onduleur
 - Autoconsommation en triphasé : les seuils configurés sont pris en compte, avec l'export et la commande de chaque phase
+- Autoconsommation : aucune commande n'est déclenchée si un des deux seuils (déclenchement ou arrêt) est vide
 - L'équipement batteries n'est plus créé si l'option est sur Non (un équipement déjà créé est à supprimer manuellement)
 - Production d'un groupe : les onduleurs à 0 W sont comptés
 - Rapport de production : fonctionne quel que soit le groupe activé, et sans onduleur dans un groupe
+- Rapport de production : un message par groupe au lieu d'un seul pour tous les groupes
+- Erreur lorsque la capacité des batteries remontée est à 0
 - Erreurs avec PHP 8 à la désinstallation du plugin et au premier relevé des cumuls import/export
 
 # 30/11/2024
