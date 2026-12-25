@@ -262,13 +262,13 @@ try {
 					log::add('enphasesecur', 'debug', 'Production totale du jour: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('PwattHoursToday', $enphasesecur_info);
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Production totale du jour: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Production totale du jour: non pris en compte, sera calculée');
 					/*
 					$enphasesecur_info = $enphasesecur_json['production']['1']['whLastSevenDays'];
 					log::add('enphasesecur', 'debug', 'Production totale de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('PwattHoursSevenDays', $enphasesecur_info);
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Production totale de la semaine: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Production totale de la semaine: non pris en compte, sera calculée');
 
 					$enphasesecur_info = $enphasesecur_json['production']['1']['wNow'];
 					log::add('enphasesecur', 'debug', 'Production instantannée: ' . $enphasesecur_info);
@@ -518,14 +518,14 @@ try {
 					log::add('enphasesecur', 'debug', 'Consommation Totale du jour: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('CwattHoursToday', $enphasesecur_info);	
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Consommation Totale du jour: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Consommation Totale du jour: non pris en compte, sera calculée');
 
 					/*
 					$enphasesecur_info = $enphasesecur_json['consumption']['0']['whLastSevenDays'];
 					log::add('enphasesecur', 'debug', 'Consommation Totale de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('CwattHoursSevenDays', $enphasesecur_info);
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Consommation Totale de la semaine: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Consommation Totale de la semaine: non pris en compte, sera calculée');
 
 					$enphasesecur_info = $enphasesecur_json['consumption']['0']['wNow'];
 					log::add('enphasesecur', 'debug', 'Consommation Totale instantannée: ' . $enphasesecur_info);
@@ -908,7 +908,7 @@ try {
 					$oldCwattHoursTodayNet = $eqLogic->getCmd(null, 'CwattHoursTodayNet')->execCmd();
 					$eqLogic->checkAndUpdateCmd('CwattHoursTodayNet', $enphasesecur_info);
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Consommation Net du jour: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Consommation Net du jour: non pris en compte, sera calculée');
 
 					/*
 					$enphasesecur_info = $enphasesecur_json['consumption']['1']['whLastSevenDays'];
@@ -919,7 +919,7 @@ try {
 					log::add('enphasesecur', 'debug', 'Consommation Net de la semaine: ' . $enphasesecur_info);
 					$eqLogic->checkAndUpdateCmd('CwattHoursSevenDaysNet', $enphasesecur_info);
 					*/
-					log::add('enphasesecur', 'debug', 'BISON - Consommation Net de la semaine: non pris en compte');
+					log::add('enphasesecur', 'debug', 'Consommation Net de la semaine: non pris en compte, sera calculée');
 
 					$enphasesecur_info = $enphasesecur_json['consumption']['1']['wNow'];
 					log::add('enphasesecur', 'debug', 'Consommation Net instantannée: ' . $enphasesecur_info);

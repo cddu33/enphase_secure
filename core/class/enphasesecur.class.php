@@ -243,10 +243,10 @@ class enphasesecur extends eqLogic {
 			// BISON 
 			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
 			if (is_object($cmd_PwattHoursLifetime)) {
-				log::add(__CLASS__, 'info', 'BISON - ' . $eqLogic->getName() . ' : Calcul des valeurs du jour');
+				log::add(__CLASS__, 'debug', $eqLogic->getName() . ' : Calcul des valeurs du jour');
 				$dayStart_json = $eqLogic->getConfiguration('dayStart_json', '');
 				$dayStart = json_decode($dayStart_json, true);
-				log::add(__CLASS__, 'info', 'BISON - dayStart_json : ' . $dayStart_json);
+				log::add(__CLASS__, 'debug', 'dayStart_json : ' . $dayStart_json);
 
 				$PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime')->execCmd();
 				$CwattHoursLifetime = $eqLogic->getCmd(null, 'CwattHoursLifetime')->execCmd();
@@ -262,24 +262,23 @@ class enphasesecur extends eqLogic {
 					$dayStart['ConsoNet'] = $CwattHoursLifetimeNet;
 				}
 
-				log::add(__CLASS__, 'info', 'BISON - Prod MES : ' . $PwattHoursLifetime);
-				log::add(__CLASS__, 'info', 'BISON - Conso Total MES : ' . $CwattHoursLifetime);
-				log::add(__CLASS__, 'info', 'BISON - Conso Net MES : ' . $CwattHoursLifetimeNet);
+				/*
+				log::add(__CLASS__, 'debug', 'Prod MES : ' . $PwattHoursLifetime);
+				log::add(__CLASS__, 'debug', 'Conso Total MES : ' . $CwattHoursLifetime);
+				log::add(__CLASS__, 'debug', 'Conso Net MES : ' . $CwattHoursLifetimeNet);
+				*/
 
 				$PwattHoursLifetime_delta = $PwattHoursLifetime - $dayStart['Prod'];
 				$CwattHoursLifetime_delta = $CwattHoursLifetime - $dayStart['Conso'];
 				$CwattHoursLifetimeNet_delta = $CwattHoursLifetimeNet - $dayStart['ConsoNet'];
 
-				//$PwattHoursLifetime_DayStart = $eqLogic->getConfiguration('PwattHoursLifetime_DayStart', $PwattHoursLifetime);
-				//log::add(__CLASS__, 'info', 'BISON - PwattHoursLifetime_DayStart : ' . $PwattHoursLifetime_DayStart);
-				//$delta = $PwattHoursLifetime - $PwattHoursLifetime_DayStart;
 				$eqLogic->checkAndUpdateCmd('PwattHoursToday', $PwattHoursLifetime_delta);
 				$eqLogic->checkAndUpdateCmd('CwattHoursToday', $CwattHoursLifetime_delta);
 				$eqLogic->checkAndUpdateCmd('CwattHoursTodayNet', $CwattHoursLifetimeNet_delta);
 
-				log::add(__CLASS__, 'info', 'BISON - Prod Jour : ' . $PwattHoursLifetime_delta);
-				log::add(__CLASS__, 'info', 'BISON - Conso Total Jour : ' . $CwattHoursLifetime_delta);
-				log::add(__CLASS__, 'info', 'BISON - Conso Net Jour : ' . $CwattHoursLifetimeNet_delta);
+				log::add(__CLASS__, 'debug', 'Prod Jour : ' . $PwattHoursLifetime_delta);
+				log::add(__CLASS__, 'debug', 'Conso Total Jour : ' . $CwattHoursLifetime_delta);
+				log::add(__CLASS__, 'debug', 'Conso Net Jour : ' . $CwattHoursLifetimeNet_delta);
 			}
 			// BISON
 		}
@@ -336,27 +335,27 @@ class enphasesecur extends eqLogic {
 			// BISON
 			$cmd_PwattHoursLifetime = $eqLogic->getCmd(null, 'PwattHoursLifetime');
 			if (is_object($cmd_PwattHoursLifetime)) {
-				log::add(__CLASS__, 'info', 'BISON - ' . $eqLogic->getName() . ' : Calcul et enregistrement des données du jour');
+				log::add(__CLASS__, 'debug', $eqLogic->getName() . ' : Calcul et enregistrement des données du jour');
 
 				$dayStart['Prod'] = $eqLogic->getCmd(null, 'PwattHoursLifetime')->execCmd();
 				$dayStart['Conso'] = $eqLogic->getCmd(null, 'CwattHoursLifetime')->execCmd();
 				$dayStart['ConsoNet'] = $eqLogic->getCmd(null, 'CwattHoursLifetimeNet')->execCmd();
 
-				log::add(__CLASS__, 'info', 'BISON - Prod MES : ' . $dayStart['Prod'] . ' => Stored');
-				log::add(__CLASS__, 'info', 'BISON - Conso Total MES : ' . $dayStart['Prod'] . ' => Stored');
-				log::add(__CLASS__, 'info', 'BISON - Conso Net MES : ' . $dayStart['Prod'] . ' => Stored');
+				log::add(__CLASS__, 'debug', 'Prod MES : ' . $dayStart['Prod'] . ' => Stored');
+				log::add(__CLASS__, 'debug', 'Conso Total MES : ' . $dayStart['Prod'] . ' => Stored');
+				log::add(__CLASS__, 'debug', 'Conso Net MES : ' . $dayStart['Prod'] . ' => Stored');
 
 				$whToday = $eqLogic->getCmd(null, 'PwattHoursToday')->execCmd();
 				$CwattHoursToday = $eqLogic->getCmd(null, 'CwattHoursToday')->execCmd();
 				$CwattHoursTodayNet = $eqLogic->getCmd(null, 'CwattHoursTodayNet')->execCmd();
 
-				log::add(__CLASS__, 'info', 'BISON - Prod Jour : ' . $whToday);
-				log::add(__CLASS__, 'info', 'BISON - Conso Total Jour : ' . $CwattHoursToday);
-				log::add(__CLASS__, 'info', 'BISON - Conso Net Jour : ' . $CwattHoursTodayNet);
+				log::add(__CLASS__, 'debug', 'Prod Jour : ' . $whToday);
+				log::add(__CLASS__, 'debug', 'Conso Total Jour : ' . $CwattHoursToday);
+				log::add(__CLASS__, 'debug', 'Conso Net Jour : ' . $CwattHoursTodayNet);
 
 				$dailyEnergy_json = $eqLogic->getConfiguration('dailyEnergy_json', '');
 				$dailyEnergy = json_decode($dailyEnergy_json, true);
-				log::add(__CLASS__, 'info', 'BISON - dailyEnergy_json AVANT : ' . $dailyEnergy_json);
+				//log::add(__CLASS__, 'debug', 'dailyEnergy_json AVANT : ' . $dailyEnergy_json);
 
 				$dailyEnergy[date('Y-m-d')]['Prod'] = $whToday;
 				$dailyEnergy[date('Y-m-d')]['Conso'] = $CwattHoursToday;
@@ -369,11 +368,11 @@ class enphasesecur extends eqLogic {
 				$dayStart_json = json_encode($dayStart);
 				$dailyEnergy_json = json_encode($dailyEnergy);
 
-				log::add(__CLASS__, 'info', 'BISON - dayStart_json : ' . $dayStart_json);
-				log::add(__CLASS__, 'info', 'BISON - dailyEnergy_json APRES : ' . $dailyEnergy_json);
-				log::add(__CLASS__, 'info', 'BISON - sevenDaysEnergy Prod : ' . $sevenDaysEnergy['Prod']);
-				log::add(__CLASS__, 'info', 'BISON - sevenDaysEnergy Conso : ' . $sevenDaysEnergy['Conso']);
-				log::add(__CLASS__, 'info', 'BISON - sevenDaysEnergy ConsoNet : ' . $sevenDaysEnergy['ConsoNet']);
+				log::add(__CLASS__, 'debug', 'dayStart_json : ' . $dayStart_json);
+				log::add(__CLASS__, 'debug', 'dailyEnergy_json : ' . $dailyEnergy_json);
+				log::add(__CLASS__, 'debug', 'sevenDaysEnergy Prod : ' . $sevenDaysEnergy['Prod']);
+				log::add(__CLASS__, 'debug', 'sevenDaysEnergy Conso : ' . $sevenDaysEnergy['Conso']);
+				log::add(__CLASS__, 'debug', 'sevenDaysEnergy ConsoNet : ' . $sevenDaysEnergy['ConsoNet']);
 
 				$eqLogic->setConfiguration('dailyEnergy_json', $dailyEnergy_json);
 				$eqLogic->setConfiguration('dayStart_json', $dayStart_json);
